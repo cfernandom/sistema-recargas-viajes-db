@@ -1,8 +1,14 @@
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 
+# Get the project root directory (2 levels up from this file)
+current_file = Path(__file__).resolve()
+project_root = current_file.parent.parent.parent.parent
+env_file = project_root / '.env'
+
 # Load environment variables from the main project .env file
-load_dotenv(dotenv_path="../../.env")
+load_dotenv(dotenv_path=env_file)
 
 # Database configuration
 DB_CONFIG = {
