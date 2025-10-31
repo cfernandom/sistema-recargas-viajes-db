@@ -54,7 +54,7 @@ class DatabaseConnection:
             return False, str(e)
 
     @staticmethod
-    def insert_batch(table_name, records, connection=None):
+    def insert_batch(table_name, records, connection=None, return_ids=True):
         """
         Insert multiple records into a table
 
@@ -62,12 +62,13 @@ class DatabaseConnection:
             table_name: Name of the table
             records: List of dictionaries with record data
             connection: Optional existing connection
+            return_ids: Whether to return inserted IDs
 
         Returns:
-            List of inserted record IDs
+            Number of inserted records or list of IDs if return_ids=True
         """
         if not records:
-            return []
+            return [] if return_ids else 0
 
         # Get field names from first record
         fields = list(records[0].keys())
@@ -76,29 +77,53 @@ class DatabaseConnection:
         placeholders = ', '.join(['%s'] * len(fields))
         field_names = ', '.join(fields)
 
+        # Determine the ID column name
+        id_column = f"{table_name.lower().rstrip('s')}_id"
+
         # Create INSERT query
-        query = f"""
-        INSERT INTO {table_name} ({field_names})
-        VALUES ({placeholders})
-        RETURNING {table_name.lower().rstrip('s')}_id
-        """
+        if return_ids:
+            query = f"""
+            INSERT INTO {table_name} ({field_names})
+            VALUES ({placeholders})
+            RETURNING {id_column}
+            """
+        else:
+            query = f"""
+            INSERT INTO {table_name} ({field_names})
+            VALUES ({placeholders})
+            """
 
         # Prepare values
         values = [
-            [record[field] for field in fields]
+            tuple(record[field] for field in fields)
             for record in records
         ]
 
+        inserted_ids = []
+
+        def execute_insert(cursor):
+            if return_ids:
+                # Execute one by one to get all IDs
+                for value_tuple in values:
+                    cursor.execute(query, value_tuple)
+                    result = cursor.fetchone()
+                    if result:
+                        inserted_ids.append(result[id_column])
+                return inserted_ids
+            else:
+                # Use execute_batch for better performance
+                psycopg2.extras.execute_batch(cursor, query, values)
+                return len(values)
+
         if connection:
             with DatabaseConnection.get_cursor(connection) as cursor:
-                cursor.executemany(query, values)
-                return [row[0] for row in cursor.fetchall()]
+                return execute_insert(cursor)
         else:
             with DatabaseConnection.get_connection() as conn:
                 with DatabaseConnection.get_cursor(conn) as cursor:
-                    cursor.executemany(query, values)
+                    result = execute_insert(cursor)
                     conn.commit()
-                    return [row[0] for row in cursor.fetchall()]
+                    return result
 
     @staticmethod
     def clear_table(table_name, connection=None):
