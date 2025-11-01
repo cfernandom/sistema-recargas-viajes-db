@@ -1,14 +1,35 @@
 services:
-  db:
-    container_name: db
+  postgresql:
+    container_name: postgresql
     image: postgres:16
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
-      - ./db/data:/docker-entrypoint-initdb.d
+      - ./db/postgres:/docker-entrypoint-initdb.d
     ports:
       - ${POSTGRES_LISTEN_PORT}:5432
     env_file: .env
-
+  sqlserver:
+    container_name: sql1
+    hostname: sql1
+    build:
+      context: ./db/sqlserver
+      dockerfile: Dockerfile
+    environment:
+      ACCEPT_EULA: Y
+      MSSQL_SA_PASSWORD: ${MSSQL_PASSWORD:-YourStrong@Passw0rd}
+      MSSQL_PID: Developer
+    ports:
+      - ${MSSQL_PORT:-1433}:1433
+    volumes:
+      - ./db/sqlserver:/docker-entrypoint-initdb.d
+      - ./db/sqlserver/entrypoint.sh:/usr/local/bin/entrypoint.sh
+    env_file: .env
+    command: >
+      bash -c "
+      /opt/mssql/bin/sqlservr &
+      /usr/local/bin/entrypoint.sh &&
+      wait
+      "
