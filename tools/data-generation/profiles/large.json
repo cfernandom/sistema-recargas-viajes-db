@@ -1,0 +1,46 @@
+{
+  "name": "large",
+  "description": "Large dataset for performance testing and production-like scenarios",
+  "tables": {
+    "usuarios": {
+      "count": 10000
+    },
+    "localidades": {
+      "count": 50
+    },
+    "subsidios": {
+      "count": 3
+    },
+    "tarifas": {
+      "count": 20
+    },
+    "metodos_pago": {
+      "count": 4
+    },
+    "tarjetas": {
+      "min_per_user": 1,
+      "max_per_user": 3
+    },
+    "estaciones": {
+      "per_localidad": 5
+    },
+    "puntos_recarga": {
+      "per_localidad": 8
+    },
+    "rutas": {
+      "count": 100
+    },
+    "estaciones_intermedias": {
+      "max_per_ruta": 7
+    },
+    "tarjetas_subsidios": {
+      "probability": 0.3
+    },
+    "recargas": {
+      "max_per_tarjeta": 30
+    },
+    "viajes": {
+      "max_per_tarjeta": 100
+    }
+  }
+}

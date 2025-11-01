@@ -1,0 +1,46 @@
+{
+  "name": "medium",
+  "description": "Medium dataset for development and testing",
+  "tables": {
+    "usuarios": {
+      "count": 1000
+    },
+    "localidades": {
+      "count": 20
+    },
+    "subsidios": {
+      "count": 3
+    },
+    "tarifas": {
+      "count": 10
+    },
+    "metodos_pago": {
+      "count": 4
+    },
+    "tarjetas": {
+      "min_per_user": 1,
+      "max_per_user": 3
+    },
+    "estaciones": {
+      "per_localidad": 3
+    },
+    "puntos_recarga": {
+      "per_localidad": 5
+    },
+    "rutas": {
+      "count": 50
+    },
+    "estaciones_intermedias": {
+      "max_per_ruta": 5
+    },
+    "tarjetas_subsidios": {
+      "probability": 0.3
+    },
+    "recargas": {
+      "max_per_tarjeta": 20
+    },
+    "viajes": {
+      "max_per_tarjeta": 50
+    }
+  }
+}
