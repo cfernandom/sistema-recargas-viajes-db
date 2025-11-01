@@ -65,6 +65,10 @@ class AdapterRegistry:
 
         Returns:
             Configuration dictionary
+
+        Raises:
+            ValueError: If no configuration module exists for the adapter
+            ImportError: If configuration dependencies are missing
         """
         try:
             if name == 'postgresql':
@@ -74,9 +78,17 @@ class AdapterRegistry:
                 from config.databases.sqlserver import DB_CONFIG
                 return DB_CONFIG
             else:
-                raise ValueError(f"No configuration found for adapter '{name}'")
+                raise ValueError(
+                    f"No configuration module found for adapter '{name}'. "
+                    f"Create config/databases/{name}.py with DB_CONFIG."
+                )
         except ImportError as e:
-            raise ValueError(f"Failed to load configuration for '{name}': {e}")
+            raise ImportError(
+                f"Failed to load configuration for '{name}'. "
+                f"Error: {e}\n"
+                f"Make sure the config module exists and all dependencies are installed "
+                f"(e.g., python-dotenv)."
+            ) from e
 
     def list(self) -> list:
         """

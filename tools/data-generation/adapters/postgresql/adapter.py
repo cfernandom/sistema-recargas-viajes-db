@@ -4,6 +4,7 @@ PostgreSQL database adapter implementation
 
 import psycopg2
 import psycopg2.extras
+from psycopg2 import sql
 from contextlib import contextmanager
 from typing import List, Dict, Any, Tuple, Optional
 
@@ -12,6 +13,23 @@ from ..base import DatabaseAdapter
 
 class PostgreSQLAdapter(DatabaseAdapter):
     """PostgreSQL implementation of DatabaseAdapter"""
+
+    @staticmethod
+    def _normalize_identifier(identifier: str) -> str:
+        """
+        Normalize identifier to lowercase for PostgreSQL
+
+        PostgreSQL converts unquoted identifiers to lowercase, so we normalize
+        all identifiers to lowercase before using them with sql.Identifier()
+        to ensure consistency.
+
+        Args:
+            identifier: Table or column name
+
+        Returns:
+            Lowercase identifier
+        """
+        return identifier.lower()
 
     @contextmanager
     def get_connection(self):
@@ -79,28 +97,29 @@ class PostgreSQLAdapter(DatabaseAdapter):
         # Get field names from first record
         fields = list(records[0].keys())
 
-        # Create placeholders for prepared statement
-        placeholders = ', '.join(['%s'] * len(fields))
-        field_names = ', '.join(fields)
+        # Normalize table name to lowercase for PostgreSQL
+        normalized_table = self._normalize_identifier(table_name)
 
         # Determine the ID column name
-        id_column = self.get_primary_key_column(table_name)
+        id_column = self.get_primary_key_column(normalized_table)
         if not id_column:
             # Fallback to convention
-            id_column = f"{table_name.lower().rstrip('s')}_id"
+            id_column = f"{normalized_table.rstrip('s')}_id"
 
-        # Create INSERT query
+        # Create INSERT query using safe identifiers
         if return_ids:
-            query = f"""
-            INSERT INTO {table_name} ({field_names})
-            VALUES ({placeholders})
-            RETURNING {id_column}
-            """
+            query = sql.SQL("INSERT INTO {} ({}) VALUES ({}) RETURNING {}").format(
+                sql.Identifier(normalized_table),
+                sql.SQL(', ').join(sql.Identifier(f.lower()) for f in fields),
+                sql.SQL(', ').join(sql.Placeholder() * len(fields)),
+                sql.Identifier(id_column)
+            )
         else:
-            query = f"""
-            INSERT INTO {table_name} ({field_names})
-            VALUES ({placeholders})
-            """
+            query = sql.SQL("INSERT INTO {} ({}) VALUES ({})").format(
+                sql.Identifier(normalized_table),
+                sql.SQL(', ').join(sql.Identifier(f.lower()) for f in fields),
+                sql.SQL(', ').join(sql.Placeholder() * len(fields))
+            )
 
         # Prepare values
         values = [
@@ -132,7 +151,8 @@ class PostgreSQLAdapter(DatabaseAdapter):
 
     def clear_table(self, table_name: str) -> None:
         """Clear all data from a PostgreSQL table"""
-        query = f"DELETE FROM {table_name}"
+        normalized_table = self._normalize_identifier(table_name)
+        query = sql.SQL("DELETE FROM {}").format(sql.Identifier(normalized_table))
 
         with self.get_connection() as conn:
             with self._get_cursor(conn) as cursor:
@@ -141,7 +161,10 @@ class PostgreSQLAdapter(DatabaseAdapter):
 
     def count_records(self, table_name: str) -> int:
         """Count records in a PostgreSQL table"""
-        query = f"SELECT COUNT(*) as count FROM {table_name}"
+        normalized_table = self._normalize_identifier(table_name)
+        query = sql.SQL("SELECT COUNT(*) as count FROM {}").format(
+            sql.Identifier(normalized_table)
+        )
 
         with self.get_connection() as conn:
             with self._get_cursor(conn) as cursor:
@@ -156,8 +179,16 @@ class PostgreSQLAdapter(DatabaseAdapter):
             table_name: Name of the table
             cascade: Whether to cascade truncate to dependent tables
         """
-        cascade_clause = "CASCADE" if cascade else ""
-        query = f"TRUNCATE TABLE {table_name} {cascade_clause}"
+        normalized_table = self._normalize_identifier(table_name)
+
+        if cascade:
+            query = sql.SQL("TRUNCATE TABLE {} CASCADE").format(
+                sql.Identifier(normalized_table)
+            )
+        else:
+            query = sql.SQL("TRUNCATE TABLE {}").format(
+                sql.Identifier(normalized_table)
+            )
 
         with self.get_connection() as conn:
             with self._get_cursor(conn) as cursor:

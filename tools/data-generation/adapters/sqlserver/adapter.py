@@ -7,6 +7,7 @@ This is simpler than pyodbc on Linux as it doesn't require ODBC configuration.
 
 from contextlib import contextmanager
 from typing import List, Dict, Any, Tuple, Optional
+import re
 
 from ..base import DatabaseAdapter
 
@@ -25,7 +26,8 @@ class SQLServerAdapter(DatabaseAdapter):
 
         # Try pymssql first (easier on Linux), fallback to pyodbc
         self.use_pymssql = False
-        self.driver = None
+        self.pymssql = None
+        self.pyodbc = None
 
         try:
             import pymssql
@@ -42,6 +44,23 @@ class SQLServerAdapter(DatabaseAdapter):
                     "Install with: pip install pymssql (recommended for Linux)\n"
                     "or: pip install pyodbc"
                 )
+
+    @staticmethod
+    def _quote_identifier(identifier: str) -> str:
+        """
+        Quote SQL Server identifier using square brackets
+
+        Args:
+            identifier: Column or table name
+
+        Returns:
+            Quoted identifier safe for SQL Server queries
+        """
+        # Remove any existing brackets and escape internal brackets
+        clean_id = identifier.replace('[', '').replace(']', '')
+        # SQL Server uses doubled brackets for escaping
+        escaped = clean_id.replace(']', ']]')
+        return f"[{escaped}]"
 
     @contextmanager
     def get_connection(self):
@@ -110,7 +129,7 @@ class SQLServerAdapter(DatabaseAdapter):
 
         # Get field names from first record
         fields = list(records[0].keys())
-        field_names = ', '.join(fields)
+        field_names = ', '.join(self._quote_identifier(f) for f in fields)
 
         if self.use_pymssql:
             placeholders = ', '.join(['%s'] * len(fields))
@@ -122,16 +141,19 @@ class SQLServerAdapter(DatabaseAdapter):
         if not id_column:
             id_column = f"{table_name.lower().rstrip('s')}_id"
 
-        # Create INSERT query with OUTPUT for SQL Server
+        # Create INSERT query with OUTPUT for SQL Server using safe identifiers
+        quoted_table = self._quote_identifier(table_name)
+        quoted_id = self._quote_identifier(id_column)
+
         if return_ids:
             query = f"""
-            INSERT INTO {table_name} ({field_names})
-            OUTPUT INSERTED.{id_column}
+            INSERT INTO {quoted_table} ({field_names})
+            OUTPUT INSERTED.{quoted_id}
             VALUES ({placeholders})
             """
         else:
             query = f"""
-            INSERT INTO {table_name} ({field_names})
+            INSERT INTO {quoted_table} ({field_names})
             VALUES ({placeholders})
             """
 
@@ -160,7 +182,8 @@ class SQLServerAdapter(DatabaseAdapter):
 
     def clear_table(self, table_name: str) -> None:
         """Clear all data from a SQL Server table"""
-        query = f"DELETE FROM {table_name}"
+        quoted_table = self._quote_identifier(table_name)
+        query = f"DELETE FROM {quoted_table}"
 
         with self.get_connection() as conn:
             cursor = conn.cursor()
@@ -169,7 +192,8 @@ class SQLServerAdapter(DatabaseAdapter):
 
     def count_records(self, table_name: str) -> int:
         """Count records in a SQL Server table"""
-        query = f"SELECT COUNT(*) FROM {table_name}"
+        quoted_table = self._quote_identifier(table_name)
+        query = f"SELECT COUNT(*) FROM {quoted_table}"
 
         with self.get_connection() as conn:
             cursor = conn.cursor()
@@ -179,7 +203,8 @@ class SQLServerAdapter(DatabaseAdapter):
 
     def truncate_table(self, table_name: str, cascade: bool = False) -> None:
         """Truncate a SQL Server table"""
-        query = f"TRUNCATE TABLE {table_name}"
+        quoted_table = self._quote_identifier(table_name)
+        query = f"TRUNCATE TABLE {quoted_table}"
 
         with self.get_connection() as conn:
             cursor = conn.cursor()
