@@ -21,7 +21,7 @@ except ImportError:
     sys.exit(1)
 
 from generators.usuarios import UsuariosGenerator
-from utils.database import DatabaseConnection
+from adapters import get_adapter
 
 
 @click.command()
@@ -30,19 +30,30 @@ from utils.database import DatabaseConnection
 @click.option('--clear', is_flag=True, help='Clear existing data before inserting')
 @click.option('--dry-run', is_flag=True, help='Generate data without inserting to database')
 @click.option('--verbose', '-v', is_flag=True, help='Show detailed progress')
-def insert_usuarios(count, batch_size, clear, dry_run, verbose):
+@click.option('--database', '-d', default='postgresql', help='Database adapter to use (postgresql, sqlserver)', type=str)
+def insert_usuarios(count, batch_size, clear, dry_run, verbose, database):
     """Generate and insert USUARIOS data into the database"""
 
     click.echo(click.style('=== USUARIOS Data Insertion ===\n', fg='cyan', bold=True))
 
-    # Test database connection first
+    # Get database adapter
     if not dry_run:
+        try:
+            db_adapter = get_adapter(database)
+            click.echo(f'Using database adapter: {database}')
+        except Exception as e:
+            click.echo(click.style(f'❌ Failed to load adapter: {e}', fg='red'))
+            sys.exit(1)
+
+        # Test database connection
         click.echo('Testing database connection...')
-        success, message = DatabaseConnection.test_connection()
+        success, message = db_adapter.test_connection()
         if not success:
             click.echo(click.style(f'❌ Database connection failed: {message}', fg='red'))
             sys.exit(1)
         click.echo(click.style(f'✅ {message}\n', fg='green'))
+    else:
+        db_adapter = None
 
     # Initialize generator
     generator = UsuariosGenerator()
@@ -51,7 +62,7 @@ def insert_usuarios(count, batch_size, clear, dry_run, verbose):
     if clear and not dry_run:
         click.echo('Clearing existing USUARIOS data...')
         try:
-            DatabaseConnection.clear_table('USUARIOS')
+            db_adapter.clear_table('USUARIOS')
             click.echo(click.style('✅ Table cleared\n', fg='green'))
         except Exception as e:
             click.echo(click.style(f'❌ Error clearing table: {e}', fg='red'))
@@ -59,7 +70,7 @@ def insert_usuarios(count, batch_size, clear, dry_run, verbose):
 
     # Show current count
     if not dry_run:
-        current_count = DatabaseConnection.count_records('USUARIOS')
+        current_count = db_adapter.count_records('USUARIOS')
         click.echo(f'Current records in USUARIOS: {current_count}')
 
     click.echo(f'Generating {count} user records...\n')
@@ -94,7 +105,7 @@ def insert_usuarios(count, batch_size, clear, dry_run, verbose):
                 else:
                     # Insert into database
                     try:
-                        inserted_ids = DatabaseConnection.insert_batch(
+                        db_adapter.insert_batch(
                             'USUARIOS',
                             users,
                             return_ids=False
@@ -136,7 +147,7 @@ def insert_usuarios(count, batch_size, clear, dry_run, verbose):
     click.echo(f'  Speed: {records_per_second:.2f} records/second')
 
     if not dry_run:
-        final_count = DatabaseConnection.count_records('USUARIOS')
+        final_count = db_adapter.count_records('USUARIOS')
         click.echo(f'  Final count in database: {final_count}')
 
     click.echo('='*50)
