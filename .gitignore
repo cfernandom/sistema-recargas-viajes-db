@@ -2,3 +2,30 @@ dbdata
 .idea/
 files/
 .env
+__pycache__/
+.vscode/
+
+# Python virtual environment
+tools/data-generation/venv/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# Generated data files
+tools/data-generation/*.json
+tools/data-generation/*.csv
+tools/data-generation/*.sql
+
+# Python cache
+**/__pycache__/
+*.py[cod]
+*$py.class
+
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
