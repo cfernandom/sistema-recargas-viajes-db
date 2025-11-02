@@ -255,9 +255,16 @@ class SQLServerAdapter(DatabaseAdapter):
         with self.get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute(query, params or ())
-            conn.commit()
+
+            # Try to fetch results first (for SELECT queries)
             try:
-                return cursor.fetchall()
+                results = cursor.fetchall()
+                # Only commit if it's not a SELECT query or if we need to
+                # (most SELECT queries don't need commit)
+                if not query.strip().upper().startswith('SELECT'):
+                    conn.commit()
+                return results
             except Exception:
-                # Query didn't return results
+                # Query didn't return results (e.g., INSERT, UPDATE, DELETE)
+                conn.commit()
                 return None
