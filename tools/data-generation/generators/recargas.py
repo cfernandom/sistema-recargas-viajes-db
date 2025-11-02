@@ -43,9 +43,22 @@ class RecargasGenerator(BaseGenerator):
         # Generate recharge timestamp
         days_diff = (today - min_date).days
         random_days = random.randint(0, max(1, days_diff))
+
+        # 98% of recharges during business hours (7 AM - 7 PM), 2% outside
+        if random.random() < 0.98:
+            # Business hours: 7 AM to 7 PM
+            hour = random.randint(7, 18)
+        else:
+            # Outside business hours
+            # Early morning (6-7 AM) or evening (7-10 PM)
+            if random.random() < 0.5:
+                hour = 6  # Early morning
+            else:
+                hour = random.randint(19, 22)  # Evening
+
         fecha_hora = min_date + timedelta(
             days=random_days,
-            hours=random.randint(6, 22),  # Recharges between 6 AM and 10 PM
+            hours=hour,
             minutes=random.randint(0, 59),
             seconds=random.randint(0, 59)
         )
