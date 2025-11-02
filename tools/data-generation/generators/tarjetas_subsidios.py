@@ -1,10 +1,55 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, date
 import random
 from .base import BaseGenerator
 
 
 class TarjetasSubsidiosGenerator(BaseGenerator):
     """Generator for TARJETAS_SUBSIDIOS table"""
+
+    def calculate_age(self, fecha_nacimiento, fecha_asignacion):
+        """Calculate age in years at a given date"""
+        if isinstance(fecha_nacimiento, str):
+            fecha_nacimiento = datetime.strptime(fecha_nacimiento, '%Y-%m-%d').date()
+        if isinstance(fecha_asignacion, str):
+            fecha_asignacion = datetime.strptime(fecha_asignacion, '%Y-%m-%d').date()
+
+        age = fecha_asignacion.year - fecha_nacimiento.year
+        if (fecha_asignacion.month, fecha_asignacion.day) < (fecha_nacimiento.month, fecha_nacimiento.day):
+            age -= 1
+        return age
+
+    def select_appropriate_subsidy(self, edad, subsidios_info):
+        """
+        Select appropriate subsidy based on user age
+
+        Args:
+            edad: User's age in years
+            subsidios_info: Dict with subsidy info {subsidio_id: {'tipo': ..., 'descripcion': ...}}
+
+        Returns:
+            subsidio_id or None if no appropriate subsidy
+        """
+        eligible_subsidies = []
+
+        for sid, info in subsidios_info.items():
+            tipo = info.get('tipo', '')
+
+            # Estudiantil: 16-25 años
+            if tipo == 'estudiantil' and 16 <= edad <= 25:
+                eligible_subsidies.append(sid)
+
+            # Adulto mayor: 60+ años
+            elif tipo == 'adulto_mayor' and edad >= 60:
+                eligible_subsidies.append(sid)
+
+            # Discapacidad: cualquier edad (no basado en edad)
+            elif tipo == 'discapacidad':
+                eligible_subsidies.append(sid)
+
+        if not eligible_subsidies:
+            return None
+
+        return random.choice(eligible_subsidies)
 
     def generate_record(self, tarjeta_id, subsidio_id, fecha_adquisicion_tarjeta=None, **kwargs):
         """
@@ -66,14 +111,14 @@ class TarjetasSubsidiosGenerator(BaseGenerator):
 
         return asignaciones
 
-    def generate_for_tarjetas(self, tarjeta_ids, subsidio_ids, tarjetas_data=None):
+    def generate_for_tarjetas(self, tarjeta_ids, subsidios_info, tarjetas_data=None):
         """
         Generate subsidy assignments for a list of cards
 
         Args:
             tarjeta_ids: List of card IDs
-            subsidio_ids: List of available subsidy IDs
-            tarjetas_data: Optional dict mapping tarjeta_id -> tarjeta data (with fecha_adquisicion)
+            subsidios_info: Dict with subsidy info {subsidio_id: {'tipo': ..., 'descripcion': ...}}
+            tarjetas_data: Optional dict mapping tarjeta_id -> tarjeta data (with fecha_adquisicion, fecha_nacimiento)
 
         Returns:
             List of tarjeta-subsidio assignment records
@@ -86,13 +131,24 @@ class TarjetasSubsidiosGenerator(BaseGenerator):
             if random.random() > probability:
                 continue
 
-            # Get card's acquisition date if available
+            # Get card's acquisition date and user's birth date if available
             fecha_adquisicion = None
+            fecha_nacimiento = None
             if tarjetas_data and tarjeta_id in tarjetas_data:
                 fecha_adquisicion = tarjetas_data[tarjeta_id].get('fecha_adquisicion')
+                fecha_nacimiento = tarjetas_data[tarjeta_id].get('fecha_nacimiento')
 
-            # Assign 1 subsidy per card (cards rarely have multiple subsidies)
-            subsidio_id = random.choice(subsidio_ids)
+            # Select appropriate subsidy based on user's age
+            if fecha_nacimiento and fecha_adquisicion:
+                edad = self.calculate_age(fecha_nacimiento, fecha_adquisicion)
+                subsidio_id = self.select_appropriate_subsidy(edad, subsidios_info)
+
+                # If no appropriate subsidy for this age, skip
+                if subsidio_id is None:
+                    continue
+            else:
+                # Fallback: random subsidy if we don't have age data
+                subsidio_id = random.choice(list(subsidios_info.keys()))
 
             asignacion = self.generate_record(
                 tarjeta_id=tarjeta_id,
