@@ -205,22 +205,69 @@ class DataGenerationOrchestrator:
             click.echo("⚠️  Skipping TARJETAS_SUBSIDIOS: No tarjetas generated")
             return
 
-        # Get existing subsidio IDs
+        # Get existing subsidio IDs with their types
         self.log("Fetching SUBSIDIOS from database...")
         try:
-            result = self.db.execute_raw("SELECT subsidio_id FROM SUBSIDIOS")
+            result = self.db.execute_raw("SELECT subsidio_id, tipo, descripcion FROM SUBSIDIOS")
+            subsidios_info = {}
             if result:
-                subsidio_ids = [row[0] if isinstance(row, tuple) else row['subsidio_id'] for row in result]
+                for row in result:
+                    if isinstance(row, tuple):
+                        sid, tipo, desc = row
+                    else:
+                        sid = row.get('subsidio_id')
+                        tipo = row.get('tipo')
+                        desc = row.get('descripcion')
+                    subsidios_info[sid] = {'tipo': tipo, 'descripcion': desc}
             else:
-                subsidio_ids = [1, 2, 3]  # Default
+                subsidios_info = {
+                    1: {'tipo': 'estudiantil', 'descripcion': 'Descuento para estudiantes de instituciones educativas'},
+                    2: {'tipo': 'adulto_mayor', 'descripcion': 'Descuento para personas mayores de 60 años'},
+                    3: {'tipo': 'discapacidad', 'descripcion': 'Descuento para personas con discapacidad certificada'}
+                }
         except:
-            subsidio_ids = [1, 2, 3]
+            subsidios_info = {
+                1: {'tipo': 'estudiantil', 'descripcion': 'Descuento para estudiantes de instituciones educativas'},
+                2: {'tipo': 'adulto_mayor', 'descripcion': 'Descuento para personas mayores de 60 años'},
+                3: {'tipo': 'discapacidad', 'descripcion': 'Descuento para personas con discapacidad certificada'}
+            }
+
+        # Fetch card data with user age
+        self.log("Fetching card and user data...")
+        try:
+            query = """
+                SELECT t.tarjeta_id, t.usuario_id, t.fecha_adquisicion, u.fecha_nacimiento
+                FROM TARJETAS t
+                JOIN USUARIOS u ON t.usuario_id = u.usuario_id
+                WHERE t.tarjeta_id IN (""" + ",".join(str(tid) for tid in self.generated_ids['tarjeta_ids']) + ")"
+            result = self.db.execute_raw(query)
+
+            tarjetas_data = {}
+            if result:
+                for row in result:
+                    if isinstance(row, tuple):
+                        tid, uid, fecha_adq, fecha_nac = row
+                    else:
+                        tid = row.get('tarjeta_id')
+                        uid = row.get('usuario_id')
+                        fecha_adq = row.get('fecha_adquisicion')
+                        fecha_nac = row.get('fecha_nacimiento')
+                    tarjetas_data[tid] = {
+                        'usuario_id': uid,
+                        'fecha_adquisicion': fecha_adq,
+                        'fecha_nacimiento': fecha_nac
+                    }
+            self.log(f"Fetched data for {len(tarjetas_data)} cards")
+        except Exception as e:
+            self.log(f"Warning: Could not fetch card/user data: {e}", level='warning')
+            tarjetas_data = None
 
         start_time = time.time()
         generator = TarjetasSubsidiosGenerator()
         asignaciones = generator.generate_for_tarjetas(
             self.generated_ids['tarjeta_ids'],
-            subsidio_ids
+            subsidios_info,
+            tarjetas_data
         )
 
         self.log(f"Inserting {len(asignaciones)} subsidy assignments...")
@@ -244,9 +291,35 @@ class DataGenerationOrchestrator:
         config = self.config['tables'].get('rutas', {})
         count = config.get('count', 50)
 
+        # Fetch station coordinates from database
+        self.log("Fetching station coordinates...")
+        try:
+            query = "SELECT estacion_id, latitud, longitud FROM ESTACIONES WHERE estacion_id IN (" + \
+                    ",".join(str(eid) for eid in self.generated_ids['estacion_ids']) + ")"
+            result = self.db.execute_raw(query)
+
+            estaciones_data = {}
+            if result:
+                for row in result:
+                    if isinstance(row, tuple):
+                        eid, lat, lon = row
+                    else:
+                        eid = row.get('estacion_id')
+                        lat = row.get('latitud')
+                        lon = row.get('longitud')
+                    estaciones_data[eid] = {'latitud': lat, 'longitud': lon}
+            self.log(f"Fetched coordinates for {len(estaciones_data)} stations")
+        except Exception as e:
+            self.log(f"Warning: Could not fetch station coordinates: {e}", level='warning')
+            estaciones_data = None
+
         start_time = time.time()
         generator = RutasGenerator()
-        rutas = generator.generate_from_estaciones(self.generated_ids['estacion_ids'], count)
+        rutas = generator.generate_from_estaciones(
+            self.generated_ids['estacion_ids'],
+            count,
+            estaciones_data
+        )
 
         self.log(f"Inserting {len(rutas)} routes...")
         ids = self.db.insert_batch(table_name, rutas, return_ids=True)
@@ -303,12 +376,34 @@ class DataGenerationOrchestrator:
         except:
             metodo_pago_ids = [1, 2, 3, 4]
 
+        # Fetch card acquisition dates from database
+        self.log("Fetching card acquisition dates...")
+        try:
+            query = "SELECT tarjeta_id, fecha_adquisicion FROM TARJETAS WHERE tarjeta_id IN (" + \
+                    ",".join(str(tid) for tid in self.generated_ids['tarjeta_ids']) + ")"
+            result = self.db.execute_raw(query)
+
+            tarjetas_data = {}
+            if result:
+                for row in result:
+                    if isinstance(row, tuple):
+                        tid, fecha_adq = row
+                    else:
+                        tid = row.get('tarjeta_id')
+                        fecha_adq = row.get('fecha_adquisicion')
+                    tarjetas_data[tid] = {'fecha_adquisicion': fecha_adq}
+            self.log(f"Fetched acquisition dates for {len(tarjetas_data)} cards")
+        except Exception as e:
+            self.log(f"Warning: Could not fetch card dates: {e}", level='warning')
+            tarjetas_data = None
+
         start_time = time.time()
         generator = RecargasGenerator()
         recargas = generator.generate_for_tarjetas(
             self.generated_ids['tarjeta_ids'],
             self.generated_ids['punto_recarga_ids'],
-            metodo_pago_ids
+            metodo_pago_ids,
+            tarjetas_data
         )
 
         self.log(f"Inserting {len(recargas)} recharges...")
@@ -340,12 +435,34 @@ class DataGenerationOrchestrator:
         except:
             tarifa_ids = list(range(1, 11))
 
+        # Fetch card acquisition dates from database
+        self.log("Fetching card acquisition dates...")
+        try:
+            query = "SELECT tarjeta_id, fecha_adquisicion FROM TARJETAS WHERE tarjeta_id IN (" + \
+                    ",".join(str(tid) for tid in self.generated_ids['tarjeta_ids']) + ")"
+            result = self.db.execute_raw(query)
+
+            tarjetas_data = {}
+            if result:
+                for row in result:
+                    if isinstance(row, tuple):
+                        tid, fecha_adq = row
+                    else:
+                        tid = row.get('tarjeta_id')
+                        fecha_adq = row.get('fecha_adquisicion')
+                    tarjetas_data[tid] = {'fecha_adquisicion': fecha_adq}
+            self.log(f"Fetched acquisition dates for {len(tarjetas_data)} cards")
+        except Exception as e:
+            self.log(f"Warning: Could not fetch card dates: {e}", level='warning')
+            tarjetas_data = None
+
         start_time = time.time()
         generator = ViajesGenerator()
         viajes = generator.generate_for_tarjetas(
             self.generated_ids['tarjeta_ids'],
             self.generated_ids['estacion_ids'],
-            tarifa_ids
+            tarifa_ids,
+            tarjetas_data
         )
 
         self.log(f"Inserting {len(viajes)} trips...")
