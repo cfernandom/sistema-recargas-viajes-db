@@ -100,8 +100,30 @@ class DataGenerationOrchestrator:
             return
 
         start_time = time.time()
+
+        # Fetch user registration dates from database
+        self.log("Fetching user registration dates...")
+        try:
+            query = "SELECT usuario_id, fecha_registro FROM USUARIOS WHERE usuario_id IN (" + \
+                    ",".join(str(uid) for uid in self.generated_ids['usuario_ids']) + ")"
+            result = self.db.execute_raw(query)
+
+            users_data = {}
+            if result:
+                for row in result:
+                    if isinstance(row, tuple):
+                        uid, fecha_reg = row
+                    else:
+                        uid = row.get('usuario_id')
+                        fecha_reg = row.get('fecha_registro')
+                    users_data[uid] = {'fecha_registro': fecha_reg}
+            self.log(f"Fetched registration dates for {len(users_data)} users")
+        except Exception as e:
+            self.log(f"Warning: Could not fetch user dates: {e}", level='warning')
+            users_data = None
+
         generator = TarjetasGenerator()
-        tarjetas = generator.generate_for_users(self.generated_ids['usuario_ids'])
+        tarjetas = generator.generate_for_users(self.generated_ids['usuario_ids'], users_data)
 
         self.log(f"Inserting {len(tarjetas)} cards...")
         ids = self.db.insert_batch(table_name, tarjetas, return_ids=True)
