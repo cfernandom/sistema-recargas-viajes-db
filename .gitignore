@@ -29,3 +29,5 @@ tools/data-generation/*.sql
 
 # Logs
 *.log
+
+backups/*
